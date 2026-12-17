@@ -1,4 +1,6 @@
 const STORAGE_KEY = "minera-equipamentos-v1";
+const DEMO_OPERATION_HOURS = 1284;
+const DEMO_FAILURE_COUNT = 3;
 
 const demoEquipment = [
   { id: "EQ-001", name: "Escavadeira EX-01", model: "Caterpillar 6060", hours: 1284, status: "Operacional", activity: "Em operação", kind: "escavadeira" },
@@ -66,6 +68,10 @@ function formatNumber(number) {
   return new Intl.NumberFormat("pt-BR").format(number);
 }
 
+function calculateMtbf(operationHours, failureCount) {
+  return failureCount > 0 ? operationHours / failureCount : null;
+}
+
 function getVisibleEquipment() {
   const query = elements.search.value.trim().toLocaleLowerCase("pt-BR");
   return equipment.filter((item) => {
@@ -107,12 +113,19 @@ function updateIndicators() {
   const stopped = equipment.filter((item) => item.status === "Parado").length;
   const availability = total ? (operational / total) * 100 : 0;
   const hours = equipment.reduce((sum, item) => sum + item.hours, 0);
+  const mtbf = calculateMtbf(DEMO_OPERATION_HOURS, DEMO_FAILURE_COUNT);
 
   document.querySelector("#availability-value").innerHTML = `${availability.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}<span>%</span>`;
   document.querySelector("#availability-bar").style.width = `${Math.min(availability, 100)}%`;
   document.querySelector("#active-value").innerHTML = `${String(operational).padStart(2, "0")}<span class="value-unit">/ ${String(total).padStart(2, "0")}</span>`;
   document.querySelector("#active-summary").textContent = `${availability.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}% da frota`;
   document.querySelector("#hours-value").innerHTML = `${formatNumber(hours)}<span class="value-unit"> h</span>`;
+  document.querySelector("#mtbf-value").innerHTML = mtbf === null
+    ? "—"
+    : `${formatNumber(mtbf)}<span class="value-unit"> h</span>`;
+  document.querySelector("#mtbf-description").textContent = DEMO_FAILURE_COUNT === 0
+    ? "Sem falhas no período demonstrativo"
+    : `${formatNumber(DEMO_OPERATION_HOURS)} h ÷ ${DEMO_FAILURE_COUNT} falhas`;
   document.querySelector("#maintenance-value").textContent = String(maintenance).padStart(2, "0");
   document.querySelector("#maintenance-equipment").textContent = equipment.find((item) => item.status === "Manutenção")?.name || "Nenhuma manutenção ativa";
   document.querySelector("#nav-count").textContent = String(total).padStart(2, "0");
