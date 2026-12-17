@@ -26,6 +26,9 @@ const elements = {
   empty: document.querySelector("#empty-state"),
   dialog: document.querySelector("#equipment-dialog"),
   form: document.querySelector("#equipment-form"),
+  testForm: document.querySelector("#test-form"),
+  dashboardPage: document.querySelector("#dashboard-page"),
+  testPage: document.querySelector("#formulario"),
   error: document.querySelector("#form-error"),
   toast: document.querySelector("#toast"),
 };
@@ -33,6 +36,7 @@ const elements = {
 let equipment = loadEquipment();
 let activeFilter = "Todos";
 let toastTimeout;
+let testFormSubmitted = false;
 
 function loadEquipment() {
   try {
@@ -143,6 +147,68 @@ function showToast(message) {
   toastTimeout = window.setTimeout(() => elements.toast.classList.remove("visible"), 3000);
 }
 
+function renderPage() {
+  const isTestForm = window.location.hash === "#formulario";
+  elements.dashboardPage.hidden = isTestForm;
+  elements.testPage.hidden = !isTestForm;
+  document.querySelector("#breadcrumb-page").textContent = isTestForm ? "Formulário de Teste" : "Visão geral";
+  document.querySelectorAll(".nav-link").forEach((link) => {
+    const active = isTestForm
+      ? link.dataset.page === "formulario"
+      : link.dataset.page === "dashboard" && (link.hash === window.location.hash || (!window.location.hash && link.hash === "#visao-geral"));
+    link.classList.toggle("active", active);
+    if (active) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  });
+  if (isTestForm) requestAnimationFrame(() => elements.testPage.scrollIntoView());
+}
+
+function updateTestField(field, error, valid, message, controls) {
+  field.classList.toggle("is-invalid", !valid);
+  error.textContent = message;
+  error.hidden = valid;
+  controls.forEach((control) => control.setAttribute("aria-invalid", String(!valid)));
+}
+
+function validateTestForm() {
+  const name = elements.testForm.elements.name.value.trim();
+  const registration = elements.testForm.elements.registration.value.trim();
+  const sector = elements.testForm.elements.sector.value.trim();
+  const equipment = elements.testForm.elements.equipment.value;
+  const priority = elements.testForm.querySelector('input[name="priority"]:checked');
+  const services = elements.testForm.querySelectorAll('input[name="services"]:checked');
+  const checks = [
+    [elements.testForm.elements.name, "#test-name-error", name, "Informe o nome."],
+    [elements.testForm.elements.registration, "#test-registration-error", registration, "Informe a matrícula."],
+    [elements.testForm.elements.sector, "#test-sector-error", sector, "Informe o setor."],
+    [elements.testForm.elements.equipment, "#test-equipment-error", equipment, "Selecione o tipo de equipamento."],
+  ];
+
+  checks.forEach(([control, errorSelector, value, message]) => {
+    updateTestField(control.closest(".test-form-field"), elements.testForm.querySelector(errorSelector), Boolean(value), message, [control]);
+  });
+
+  const priorityGroup = document.querySelector("#priority-group");
+  updateTestField(priorityGroup, document.querySelector("#priority-error"), Boolean(priority), "Selecione uma prioridade.", [...priorityGroup.querySelectorAll("input")]);
+  const servicesGroup = document.querySelector("#services-group");
+  updateTestField(servicesGroup, document.querySelector("#services-error"), services.length > 0, "Selecione pelo menos um serviço.", [...servicesGroup.querySelectorAll("input")]);
+
+  return checks.every(([, , value]) => Boolean(value)) && Boolean(priority) && services.length > 0;
+}
+
+function validateTestFieldOnEdit(event) {
+  if (!testFormSubmitted) return;
+  if (event.target.name === "priority" || event.target.name === "services") {
+    validateTestForm();
+    return;
+  }
+  const control = event.target;
+  const value = control.value.trim();
+  const errorSelector = `#${control.id}-error`;
+  const message = control.id === "test-equipment" ? "Selecione o tipo de equipamento." : `Informe ${control.labels[0].textContent.replace(" *", "").toLocaleLowerCase("pt-BR")}.`;
+  updateTestField(control.closest(".test-form-field"), elements.testForm.querySelector(errorSelector), Boolean(value), message, [control]);
+}
+
 document.querySelector("#today-date").textContent = new Intl.DateTimeFormat("pt-BR", {
   day: "2-digit", month: "short", year: "numeric",
 }).format(new Date()).replace(".", "");
@@ -156,6 +222,21 @@ document.querySelectorAll(".filter-tab").forEach((tab) => {
 });
 
 elements.search.addEventListener("input", renderRows);
+window.addEventListener("hashchange", renderPage);
+elements.testForm.addEventListener("input", validateTestFieldOnEdit);
+elements.testForm.addEventListener("change", validateTestFieldOnEdit);
+elements.testForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  testFormSubmitted = true;
+  if (!validateTestForm()) {
+    elements.testForm.querySelector(".is-invalid input, .is-invalid select")?.focus();
+    return;
+  }
+  elements.testForm.reset();
+  testFormSubmitted = false;
+  elements.testForm.querySelectorAll('[aria-invalid="false"]').forEach((control) => control.removeAttribute("aria-invalid"));
+  showToast("Solicitação enviada com sucesso.");
+});
 
 document.addEventListener("click", (event) => {
   const removeButton = event.target.closest("[data-remove]");
@@ -179,9 +260,15 @@ document.querySelector("#open-form").addEventListener("click", () => {
 });
 document.querySelector("#close-form").addEventListener("click", () => elements.dialog.close());
 document.querySelector("#cancel-form").addEventListener("click", () => elements.dialog.close());
-elements.dialog.addEventListener("click", (event) => {
-  if (event.target === elements.dialog) elements.dialog.close();
+let backdropPointerId = null;
+elements.dialog.addEventListener("pointerdown", (event) => {
+  backdropPointerId = event.target === elements.dialog ? event.pointerId : null;
 });
+elements.dialog.addEventListener("pointerup", (event) => {
+  if (backdropPointerId === event.pointerId && event.target === elements.dialog) elements.dialog.close();
+  backdropPointerId = null;
+});
+elements.dialog.addEventListener("pointercancel", () => { backdropPointerId = null; });
 
 elements.form.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -202,6 +289,7 @@ elements.form.addEventListener("submit", (event) => {
     return;
   }
   renderRows();
+  renderPage();
   elements.form.reset();
   elements.dialog.close();
   showToast("Equipamento cadastrado com sucesso.");
