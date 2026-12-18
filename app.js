@@ -7,6 +7,7 @@ const CATEGORY_LABELS = {
 const STATUS_LABELS = { active: "Ativo", inactive: "Inativo" };
 const FLASH_KEY = "aerolog-flash";
 const page = document.querySelector("#page-content");
+let browserDatabaseMode = window.location.hostname.endsWith(".github.io");
 
 document.querySelector("#current-date").textContent = new Intl.DateTimeFormat("pt-BR", {
   day: "2-digit",
@@ -56,7 +57,55 @@ function flashMarkup() {
   }
 }
 
+function setBrowserDatabaseMode() {
+  browserDatabaseMode = true;
+  document.querySelector("#storage-mode").textContent = "Dados neste navegador";
+  document.querySelector("#connection-mode").textContent = "Hospedagem estática";
+}
+
+async function browserApi(path, options = {}) {
+  const match = path.match(/^\/api\/aircraft(?:\/([^/]+))?$/);
+  if (!match || !window.AeroDatabase) {
+    throw new Error("O banco local não está disponível nesta hospedagem.");
+  }
+  const id = match[1] ? decodeURIComponent(match[1]) : null;
+  const method = options.method || "GET";
+
+  if (method === "GET" && !id) return window.AeroDatabase.list();
+  if (method === "GET" && id) {
+    const record = await window.AeroDatabase.get(id);
+    if (!record) throw new Error("Aeronave não encontrada.");
+    return record;
+  }
+  if (method === "POST" && !id) {
+    const result = await window.AeroDatabase.create(JSON.parse(options.body || "{}"));
+    if (result.errors) {
+      const error = new Error("Revise os campos informados.");
+      error.fields = result.errors;
+      throw error;
+    }
+    return result.record;
+  }
+  if (method === "PUT" && id) {
+    const result = await window.AeroDatabase.update(id, JSON.parse(options.body || "{}"));
+    if (result.errors) {
+      const error = new Error("Revise os campos informados.");
+      error.fields = result.errors;
+      throw error;
+    }
+    if (!result.record) throw new Error("Aeronave não encontrada.");
+    return result.record;
+  }
+  if (method === "DELETE" && id) {
+    const deleted = await window.AeroDatabase.remove(id);
+    if (!deleted) throw new Error("Aeronave não encontrada.");
+    return { id: deleted.id };
+  }
+  throw new Error("Operação não suportada para aeronaves.");
+}
+
 async function api(path, options = {}) {
+  if (browserDatabaseMode) return browserApi(path, options);
   const response = await fetch(path, {
     ...options,
     headers: {
@@ -64,6 +113,14 @@ async function api(path, options = {}) {
       ...options.headers,
     },
   });
+  const contentType = response.headers.get("content-type") || "";
+  if (!contentType.includes("application/json")) {
+    if (response.status === 404 && window.AeroDatabase) {
+      setBrowserDatabaseMode();
+      return browserApi(path, options);
+    }
+    throw new Error("Não foi possível acessar a API de aeronaves. Use o servidor local ou habilite o modo de hospedagem estática.");
+  }
   const result = await response.json();
   if (!response.ok) {
     const error = new Error(result.message || "Não foi possível concluir a operação.");
@@ -358,4 +415,5 @@ document.addEventListener("click", async (event) => {
 });
 
 window.addEventListener("hashchange", render);
+if (browserDatabaseMode) setBrowserDatabaseMode();
 render();
